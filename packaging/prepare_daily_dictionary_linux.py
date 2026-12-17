@@ -215,7 +215,7 @@ def main() -> None:
         run(["python3", str(repo_root / "tools/dictionary" / script), *extra], cwd=repo_root)
 
     switch_profile(repo_root, args.profile)
-    print("\nDaily dictionary is ready. Rebuild with bazelisk and packaging/build_deb.sh.")
+    print("\nDaily dictionary is ready. Rebuild with bazelisk.")
     print("To switch back to the tracked sample profile before committing:")
     print("  python3 packaging/prepare_daily_dictionary_linux.py --switch-only --profile sample")
 
