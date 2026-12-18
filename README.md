@@ -13,6 +13,8 @@
 ## 中身
 
 - `unix/fcitx5/` … Fcitx5 アドオン。Mozkey の `src/unix/fcitx5` に置いてビルドする
+- `packaging/arch/PKGBUILD` … Arch Linux 用パッケージのビルド手順
+- `.github/workflows/release.yml` … タグ `v<pkgver>-<pkgrel>` を push すると、上の PKGBUILD でビルドして下書きリリースを作る
 - `packaging/patches/upstream-linux-port.patch` … Mozkey 本体へのパッチ
 - `packaging/prepare_daily_dictionary_linux.py` … UT 系などの辞書を、ハッシュを検証しながら取得・生成する
 - `packaging/fcitx5/` … Fcitx5 への登録ファイル
@@ -24,6 +26,7 @@
 1. 新しいタグで `git apply --check packaging/patches/upstream-linux-port.patch` が通るか確かめる
 2. `src/zenz_runtime/llama_runtime.lock.json` の llama.cpp のコミットが変わっていれば、合わせる
 3. ビルドして、Fcitx5 での変換と Zenz の起動を確かめる
+4. `packaging/arch/PKGBUILD` の `pkgver` を上げてコミットし、タグ `v<pkgver>-1` を push する。下書きリリースの中身を確かめてから公開する
 
 ## ライセンス
 

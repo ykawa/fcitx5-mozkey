@@ -1,0 +1,64 @@
+# タグ v<pkgver>-<pkgrel> を push したときだけ、Arch Linux 用のパッケージをビルドして下書きリリースを作る。
+# 下書きは持ち主にしか見えない。中身を確かめてから GitHub 上で公開する
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: タグと PKGBUILD の版が一致するか確かめる
+        run: |
+          ver="$(bash -c '. packaging/arch/PKGBUILD; echo "v$pkgver-$pkgrel"')"
+          if [ "$GITHUB_REF_NAME" != "$ver" ]; then
+            echo "タグ $GITHUB_REF_NAME と PKGBUILD の版 $ver が一致しません" >&2
+            exit 1
+          fi
+
+      - name: ビルドに使う容量を空ける
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Arch Linux のコンテナでビルドする
+        run: |
+          mkdir out
+          docker run --rm -v "$PWD:/work" archlinux:base-devel \
+            bash /work/packaging/arch/ci-build.sh /work/packaging/arch /work/out
+
+      - name: チェックサムを作る
+        run: cd out && sha256sum -- *.pkg.tar.zst | tee SHA256SUMS
+
+      - name: ビルド元の証明を付ける
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*.pkg.tar.zst
+
+      - name: 下書きリリースを作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<NOTES
+          Arch Linux / CachyOS 用のビルド済みパッケージです。
+
+          - 導入: \`sudo pacman -U fcitx5-mozkey-*.pkg.tar.zst\`
+          - 確認: \`sha256sum -c SHA256SUMS\`、または \`gh attestation verify <ファイル> -R $GITHUB_REPOSITORY\`
+          - ビルド元: $GITHUB_REPOSITORY の \`$GITHUB_SHA\`（packaging/arch/PKGBUILD）
+          - llama-server (Zenz) は x86-64-v3 (AVX2) が必要です
+
+          同梱物のライセンスと出典は、パッケージの /usr/share/licenses/fcitx5-mozkey/ にあります。
+          Mozkey・Mozc・Fcitx の公式プロジェクトとは関係ありません。
+          NOTES
+          gh release create "$GITHUB_REF_NAME" out/*.pkg.tar.zst out/SHA256SUMS \
+            --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md

@@ -1,0 +1,93 @@
+# Mozkey (Mozc の派生版) の Fcitx5 版。
+# タグ v<pkgver>-<pkgrel> を push すると、GitHub Actions がこのファイルでビルドして下書きリリースを作る
+pkgname=fcitx5-mozkey
+pkgver=1.4.0
+pkgrel=1
+pkgdesc='Mozkey (Mozc fork with live conversion and local Zenz correction) for Fcitx5'
+arch=('x86_64')
+url='https://github.com/ykawa/fcitx5-mozkey'
+license=('BSD-3-Clause' 'LGPL-2.1-or-later' 'MIT' 'Apache-2.0' 'CC-BY-SA-4.0')
+depends=('fcitx5' 'qt6-base' 'gcc-libs' 'glibc')
+makedepends=('git' 'bazelisk' 'python' 'cmake' 'ninja' 'pkgconf')
+conflicts=('fcitx5-mozkey-chikuwa')
+options=('!debug' '!strip' '!lto')
+# Mozkey の src/zenz_runtime/llama_runtime.lock.json が指定しているコミット
+_llama_commit=620d2225cc436ab0b001e3200e590e3b286ef9ab
+source=(
+    "fork::git+https://github.com/ykawa/fcitx5-mozkey.git#tag=v${pkgver}-${pkgrel}"
+    "mozkey::git+https://github.com/koyasi777/mozkey.git#tag=v${pkgver}"
+    "llama.cpp-${_llama_commit}.tar.gz::https://github.com/ggml-org/llama.cpp/archive/${_llama_commit}.tar.gz"
+)
+sha256sums=('SKIP' 'SKIP' '1d4a987d9bd048f6e93107e838026438df70fbde237fc0c69c63d600512b4bd9')
+
+prepare() {
+    cd "$srcdir/mozkey"
+    grep -q "$_llama_commit" src/zenz_runtime/llama_runtime.lock.json
+    git apply "$srcdir/fork/packaging/patches/upstream-linux-port.patch"
+    cp -a "$srcdir/fork/unix/fcitx5" src/unix/fcitx5
+
+    ln -sfn "$srcdir/mozkey" "$srcdir/fork/upstream"
+    python3 "$srcdir/fork/packaging/prepare_daily_dictionary_linux.py" --profile daily
+
+    # tar.gz には .git が無い。git apply は外側のリポジトリの影響を受けるので patch を使う
+    cd "$srcdir/llama.cpp-$_llama_commit"
+    local mac="$srcdir/mozkey/src/mac/installer/zenz_runtime/patches"
+    local linux="$srcdir/mozkey/src/unix/zenz_runtime/patches"
+    patch -Np1 -i "$mac/llama-vocab-gpt2-small-japanese-char.patch"
+    patch -Np1 -i "$mac/llama-server-mozkey-dual-liveness.patch"
+    patch -Np1 -i "$linux/llama-server-mozkey-linux-dual-liveness.patch"
+}
+
+build() {
+    # llama-server (Zenz) は x86-64-v3 (AVX2) 向けにする。
+    # ビルドした CPU 専用の最適化 (-march=native) は外し、どの PC でビルドしても同じ指定にする。
+    # UI は不要で、ビルド中に版の決まっていないファイルを取りに行くので切る
+    local flags="-march=x86-64-v3"
+    cmake -S "$srcdir/llama.cpp-$_llama_commit" -B "$srcdir/llama-build" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_SHARED_LIBS=OFF \
+        -DGGML_NATIVE=OFF \
+        -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF \
+        -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
+        -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
+        -DCMAKE_C_FLAGS="${CFLAGS//-march=native/} $flags" \
+        -DCMAKE_CXX_FLAGS="${CXXFLAGS//-march=native/} $flags"
+    cmake --build "$srcdir/llama-build" --target llama-server
+
+    cd "$srcdir/mozkey/src"
+    # 出力を ~/.cache/bazel に残さない。常駐サーバーも残さない
+    ANDROID_NDK_HOME= bazelisk --output_user_root="$srcdir/bazel" --max_idle_secs=5 build \
+        --config=release_build --config=no_sframe \
+        //server:mozc_server \
+        //gui/tool:mozc_tool \
+        //zenz_scorer:mozc_zenz_scorer \
+        //zenz_scorer:mozc_zenz_guard \
+        //zenz_scorer:mozc_zenz_launcher \
+        //unix/fcitx5:fcitx5-mozkey.so
+}
+
+package() {
+    local bin="$srcdir/mozkey/src/bazel-bin"
+    local lib="$pkgdir/usr/lib/mozkey"
+    local zenz="$lib/ZenzRuntime"
+    local lic="$pkgdir/usr/share/licenses/$pkgname"
+    local model=zenz-v3.2-small-Q5_K_M.gguf
+
+    install -Dm755 -t "$lib" "$bin/server/mozc_server" "$bin/gui/tool/mozc_tool"
+    install -Dm755 -t "$zenz" "$bin"/zenz_scorer/mozc_zenz_{scorer,guard,launcher} \
+        "$srcdir/llama-build/bin/llama-server"
+    install -Dm644 "$srcdir/mozkey/src/win32/installer/zenz_runtime/models/$model" "$zenz/models/$model"
+
+    install -Dm755 "$bin/unix/fcitx5/fcitx5-mozkey.so" "$pkgdir/usr/lib/fcitx5/fcitx5-mozkey.so"
+    install -Dm644 "$srcdir/fork/packaging/fcitx5/addon/mozkey.conf" "$pkgdir/usr/share/fcitx5/addon/mozkey.conf"
+    install -Dm644 "$srcdir/fork/packaging/fcitx5/inputmethod/mozkey.conf" "$pkgdir/usr/share/fcitx5/inputmethod/mozkey.conf"
+
+    install -Dm644 "$srcdir/fork/LICENSE" "$lic/fcitx5-mozkey-LICENSE"
+    install -Dm644 "$srcdir/fork/packaging/copyright" "$lic/copyright"
+    install -Dm644 "$srcdir/mozkey/LICENSE" "$lic/Mozkey-LICENSE"
+    install -Dm644 "$srcdir/llama.cpp-$_llama_commit/LICENSE" "$lic/llama.cpp-LICENSE"
+    install -Dm644 -t "$lic" "$srcdir/mozkey/THIRD_PARTY_NOTICES.md" \
+        "$srcdir"/mozkey/src/data/installer/{DICTIONARY_NOTICES.md,SudachiDict-LEGAL.txt,credits_en.html}
+    # Zenz のモデルの出典と Apache-2.0 の全文。Linux 用は無いので macOS 用の文書を使う
+    install -Dm644 -t "$lic" "$srcdir"/mozkey/src/mac/installer/zenz_runtime/licenses/{Apache-2.0.txt,zenz-v3.2-small-gguf.txt}
+}
