@@ -8,7 +8,7 @@
 - 対応する Mozkey を v1.1.0 から v1.4.0 に上げた
 - Zenz（ローカル AI 補正）の Linux 対応は、Mozkey 本体に入った実装を使う。そのため独自パッチの大半を削除した
 - llama.cpp のパッチも Mozkey 同梱のものを使う
-- Arch Linux 系を対象にし、deb の作成スクリプトと AppArmor 設定は削除した
+- 動作を確かめているのは Arch Linux 系（CachyOS）だけ
 
 ## 中身
 
@@ -16,6 +16,8 @@
 - `packaging/patches/upstream-linux-port.patch` … Mozkey 本体へのパッチ
 - `packaging/prepare_daily_dictionary_linux.py` … UT 系などの辞書を、ハッシュを検証しながら取得・生成する
 - `packaging/fcitx5/` … Fcitx5 への登録ファイル
+- `packaging/apparmor/mozkey` … AppArmor で制限されたアプリから Mozkey へ接続するための許可
+- `packaging/build_deb.sh`、`start_local_mozkey.sh` … Debian/Ubuntu 向けの deb 作成と、ローカルでの起動。元の版のまま残しており、この fork では動作を確かめていない
 
 ## Mozkey の版を上げるとき
 
